@@ -1,4 +1,4 @@
-"""Electric enduro motion and rear-wheel balance simulation."""
+"""Electric enduro motion, rider weight transfer, and suspension dynamics."""
 
 from __future__ import annotations
 
@@ -16,15 +16,26 @@ class BikeState(str, Enum):
 
 
 class Bike:
-    """A responsive, parameter-driven electric dirt-bike model."""
+    """A parameter-driven electric dirt-bike model with sprung chassis."""
 
     def __init__(self) -> None:
         self.speed_mps: float = 0.0
+        self.acceleration_mps2: float = 0.0
         self.distance_m: float = 0.0
         self.wheelie_distance_m: float = 0.0
+        self.wheel_rotation_rad: float = 0.0
+
         self.state: BikeState = BikeState.RIDING
         self.angle_rad: float = 0.0
         self.angular_velocity_rad_s: float = 0.0
+
+        self.front_suspension_m: float = physics.FRONT_SUSPENSION_SAG_M
+        self.rear_suspension_m: float = physics.REAR_SUSPENSION_SAG_M
+        self.front_suspension_velocity_mps: float = 0.0
+        self.rear_suspension_velocity_mps: float = 0.0
+
+        self.rider_lean_rad: float = 0.0
+        self.rider_lean_velocity_rad_s: float = 0.0
 
     @property
     def speed_kmh(self) -> float:
@@ -43,16 +54,20 @@ class Bike:
         throttle: bool,
         brake: bool,
         pop_wheelie: bool = False,
+        road_bump_mps2: float = 0.0,
     ) -> None:
-        """Advance one fixed timestep.
+        """Advance one fixed timestep, including sprung chassis and rider.
 
-        W accelerates in both modes. During a wheelie it also adds lifting
-        torque. S brakes and applies a strong front-down pitch correction.
-        SHIFT + W initiates a pop wheelie above the minimum launch speed.
+        W accelerates and lifts the front during a wheelie. S brakes and
+        applies a front-down pitch correction. Road roughness excites both
+        dampers. Rider lean is a separately damped body response.
         """
         if not math.isfinite(dt) or dt <= 0.0:
             raise ValueError("dt must be a finite positive number")
+        if not math.isfinite(road_bump_mps2):
+            raise ValueError("road_bump_mps2 must be finite")
 
+        previous_state = self.state
         if self.state is BikeState.RIDING:
             self._update_forward_speed(
                 dt, throttle=throttle, brake=brake, wheelie=False
@@ -68,7 +83,6 @@ class Bike:
                 self.angular_velocity_rad_s = (
                     physics.POP_WHEELIE_ANGULAR_VELOCITY
                 )
-
         elif self.state is BikeState.WHEELIE:
             self._update_forward_speed(
                 dt, throttle=throttle, brake=brake, wheelie=True
@@ -76,6 +90,14 @@ class Bike:
             self._update_wheelie_balance(
                 dt, throttle=throttle, brake=brake
             )
+
+        # A landing loads both springs sharply, then the dampers settle.
+        if previous_state is BikeState.WHEELIE and self.state is BikeState.RIDING:
+            self.front_suspension_velocity_mps += 1.05
+            self.rear_suspension_velocity_mps += 1.45
+
+        self._update_suspension(dt, road_bump_mps2)
+        self._update_rider_lean(dt, throttle=throttle, brake=brake)
 
     def _update_forward_speed(
         self,
@@ -89,7 +111,7 @@ class Bike:
         previous_speed = self.speed_mps
 
         if brake:
-            acceleration = -physics.BRAKE_DECELERATION_MPS2
+            drive_acceleration = -physics.BRAKE_DECELERATION_MPS2
         elif throttle:
             base_acceleration = (
                 physics.WHEELIE_ACCELERATION_MPS2
@@ -97,32 +119,32 @@ class Bike:
                 else physics.ACCELERATION_MPS2
             )
             speed_ratio = min(previous_speed / physics.MAX_SPEED_MPS, 1.0)
-            acceleration = base_acceleration * (1.0 - 0.22 * speed_ratio)
+            drive_acceleration = base_acceleration * (1.0 - 0.22 * speed_ratio)
         else:
-            acceleration = -(
+            drive_acceleration = -(
                 physics.ROLLING_RESISTANCE_MPS2
                 + physics.AERO_DRAG_MPS2_PER_MPS2 * previous_speed**2
             )
 
         self.speed_mps = min(
             physics.MAX_SPEED_MPS,
-            max(0.0, previous_speed + acceleration * dt),
+            max(0.0, previous_speed + drive_acceleration * dt),
         )
-        self._advance_distance(previous_speed, self.speed_mps, dt)
+        self.acceleration_mps2 = (self.speed_mps - previous_speed) / dt
+
+        travelled = 0.5 * (previous_speed + self.speed_mps) * dt
+        self.distance_m += travelled
+        self.wheel_rotation_rad += travelled / physics.WHEEL_RADIUS_M
 
         if wheelie:
-            self.wheelie_distance_m += (
-                0.5 * (previous_speed + self.speed_mps) * dt
-            )
-
-    def _advance_distance(
-        self, previous_speed: float, current_speed: float, dt: float
-    ) -> None:
-        """Integrate travelled distance from average speed."""
-        self.distance_m += 0.5 * (previous_speed + current_speed) * dt
+            self.wheelie_distance_m += travelled
 
     def _update_wheelie_balance(
-        self, dt: float, *, throttle: bool, brake: bool
+        self,
+        dt: float,
+        *,
+        throttle: bool,
+        brake: bool,
     ) -> None:
         """Integrate pitch around the rear tyre contact point."""
         gravity_acceleration = (
@@ -147,7 +169,6 @@ class Bike:
             - physics.WHEELIE_ANGULAR_DAMPING
             * self.angular_velocity_rad_s
         )
-
         self.angular_velocity_rad_s += angular_acceleration * dt
         self.angle_rad += self.angular_velocity_rad_s * dt
 
@@ -163,3 +184,114 @@ class Bike:
             self.state = BikeState.RIDING
             self.angle_rad = 0.0
             self.angular_velocity_rad_s = 0.0
+
+    def _update_suspension(self, dt: float, road_bump_mps2: float) -> None:
+        """Solve front and rear spring/damper motion independently.
+
+        Acceleration transfers load toward the rear; braking transfers it to
+        the fork. A small road input excites the springs continuously.
+        """
+        acceleration = max(-physics.BRAKE_DECELERATION_MPS2,
+                           min(self.acceleration_mps2, physics.ACCELERATION_MPS2))
+        front_target = (
+            physics.FRONT_SUSPENSION_SAG_M
+            + max(0.0, -acceleration) * 0.0050
+            + road_bump_mps2 * 0.006
+        )
+        rear_target = (
+            physics.REAR_SUSPENSION_SAG_M
+            + max(0.0, acceleration) * 0.0044
+            + road_bump_mps2 * 0.007
+        )
+
+        if self.state is BikeState.WHEELIE:
+            front_target -= 0.026
+            rear_target += 0.012
+
+        front_target = max(
+            0.018,
+            min(physics.FRONT_SUSPENSION_MAX_TRAVEL_M, front_target),
+        )
+        rear_target = max(
+            0.018,
+            min(physics.REAR_SUSPENSION_MAX_TRAVEL_M, rear_target),
+        )
+
+        bump_force = road_bump_mps2 * physics.SUSPENSION_BUMP_FORCE
+        front_accel = (
+            (front_target - self.front_suspension_m)
+            * physics.FRONT_SUSPENSION_STIFFNESS
+            - self.front_suspension_velocity_mps
+            * physics.FRONT_SUSPENSION_DAMPING
+            + bump_force
+        )
+        rear_accel = (
+            (rear_target - self.rear_suspension_m)
+            * physics.REAR_SUSPENSION_STIFFNESS
+            - self.rear_suspension_velocity_mps
+            * physics.REAR_SUSPENSION_DAMPING
+            + bump_force * 1.12
+        )
+
+        self.front_suspension_velocity_mps += front_accel * dt
+        self.rear_suspension_velocity_mps += rear_accel * dt
+        self.front_suspension_m += self.front_suspension_velocity_mps * dt
+        self.rear_suspension_m += self.rear_suspension_velocity_mps * dt
+
+        if self.front_suspension_m <= 0.008:
+            self.front_suspension_m = 0.008
+            self.front_suspension_velocity_mps = max(
+                0.0, self.front_suspension_velocity_mps
+            )
+        elif self.front_suspension_m >= physics.FRONT_SUSPENSION_MAX_TRAVEL_M:
+            self.front_suspension_m = physics.FRONT_SUSPENSION_MAX_TRAVEL_M
+            self.front_suspension_velocity_mps = min(
+                0.0, self.front_suspension_velocity_mps
+            )
+
+        if self.rear_suspension_m <= 0.008:
+            self.rear_suspension_m = 0.008
+            self.rear_suspension_velocity_mps = max(
+                0.0, self.rear_suspension_velocity_mps
+            )
+        elif self.rear_suspension_m >= physics.REAR_SUSPENSION_MAX_TRAVEL_M:
+            self.rear_suspension_m = physics.REAR_SUSPENSION_MAX_TRAVEL_M
+            self.rear_suspension_velocity_mps = min(
+                0.0, self.rear_suspension_velocity_mps
+            )
+
+    def _update_rider_lean(
+        self,
+        dt: float,
+        *,
+        throttle: bool,
+        brake: bool,
+    ) -> None:
+        """Move the rider's upper body against chassis acceleration."""
+        del throttle  # Acceleration already contains the motor/load response.
+        acceleration_ratio = max(
+            -1.0,
+            min(self.acceleration_mps2 / 12.0, 1.0),
+        )
+        target = -acceleration_ratio * 0.30
+        if self.state is BikeState.WHEELIE:
+            target -= 0.13
+        if brake:
+            target += 0.11
+        target = max(
+            -physics.RIDER_MAX_LEAN_RAD,
+            min(physics.RIDER_MAX_LEAN_RAD, target),
+        )
+
+        lean_acceleration = (
+            (target - self.rider_lean_rad)
+            * physics.RIDER_LEAN_STIFFNESS
+            - self.rider_lean_velocity_rad_s
+            * physics.RIDER_LEAN_DAMPING
+        )
+        self.rider_lean_velocity_rad_s += lean_acceleration * dt
+        self.rider_lean_rad += self.rider_lean_velocity_rad_s * dt
+        self.rider_lean_rad = max(
+            -physics.RIDER_MAX_LEAN_RAD,
+            min(physics.RIDER_MAX_LEAN_RAD, self.rider_lean_rad),
+        )

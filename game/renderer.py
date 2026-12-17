@@ -97,7 +97,10 @@ class Renderer:
             rear_x=720,
             ground_y=ground_y,
             angle_rad=visual_angle,
-            distance_m=bike.distance_m,
+            wheel_rotation_rad=bike.wheel_rotation_rad,
+            rider_lean_rad=(-0.28 if menu_mode else bike.rider_lean_rad),
+            front_suspension_m=bike.front_suspension_m,
+            rear_suspension_m=bike.rear_suspension_m,
         )
 
         if menu_mode:
@@ -463,6 +466,74 @@ class Renderer:
             round(pivot[1] - local_x * sine + local_y * cosine),
         )
 
+    @staticmethod
+    def _catmull_rom(
+        control_points: list[tuple[float, float]],
+        steps_per_segment: int = 6,
+    ) -> list[tuple[int, int]]:
+        """Build a smooth polyline through local-space control points."""
+        if len(control_points) < 2:
+            return [(round(x), round(y)) for x, y in control_points]
+
+        extended = [
+            control_points[0],
+            *control_points,
+            control_points[-1],
+        ]
+        output: list[tuple[int, int]] = []
+        for index in range(1, len(extended) - 2):
+            p0, p1, p2, p3 = extended[index - 1:index + 3]
+            for step in range(steps_per_segment):
+                t = step / steps_per_segment
+                t2 = t * t
+                t3 = t2 * t
+                x = 0.5 * (
+                    2 * p1[0]
+                    + (-p0[0] + p2[0]) * t
+                    + (2*p0[0] - 5*p1[0] + 4*p2[0] - p3[0]) * t2
+                    + (-p0[0] + 3*p1[0] - 3*p2[0] + p3[0]) * t3
+                )
+                y = 0.5 * (
+                    2 * p1[1]
+                    + (-p0[1] + p2[1]) * t
+                    + (2*p0[1] - 5*p1[1] + 4*p2[1] - p3[1]) * t2
+                    + (-p0[1] + 3*p1[1] - 3*p2[1] + p3[1]) * t3
+                )
+                output.append((round(x), round(y)))
+        output.append(
+            (round(control_points[-1][0]), round(control_points[-1][1]))
+        )
+        return output
+
+    @staticmethod
+    def _draw_spring(
+        screen: pygame.Surface,
+        start: tuple[int, int],
+        end: tuple[int, int],
+        *,
+        turns: int = 7,
+        color: tuple[int, int, int] = (230, 48, 57),
+        thickness: int = 3,
+        amplitude: float = 5.0,
+    ) -> None:
+        """Draw a spring coil between two already-transformed endpoints."""
+        dx = end[0] - start[0]
+        dy = end[1] - start[1]
+        length = max(1.0, math.hypot(dx, dy))
+        nx = -dy / length
+        ny = dx / length
+        points: list[tuple[int, int]] = [start]
+        segments = turns * 2 + 1
+        for index in range(1, segments):
+            progress = index / segments
+            sign = -1.0 if index % 2 else 1.0
+            x = start[0] + dx * progress + nx * amplitude * sign
+            y = start[1] + dy * progress + ny * amplitude * sign
+            points.append((round(x), round(y)))
+        points.append(end)
+        pygame.draw.lines(screen, (19, 20, 26), False, points, thickness + 3)
+        pygame.draw.lines(screen, color, False, points, thickness)
+
     def _draw_bike(
         self,
         screen: pygame.Surface,
@@ -470,32 +541,39 @@ class Renderer:
         rear_x: int,
         ground_y: int,
         angle_rad: float,
-        distance_m: float,
+        wheel_rotation_rad: float,
+        rider_lean_rad: float,
+        front_suspension_m: float,
+        rear_suspension_m: float,
     ) -> None:
+        """Draw the sprung bike, flexible fenders, rider, and spinning wheels."""
         radius = settings.BIKE_WHEEL_RADIUS
         wheelbase = settings.BIKE_WHEELBASE
         pivot = (rear_x, ground_y - radius - 4)
-        rear_hub = (0.0, 0.0)
-        front_hub = (float(wheelbase), 0.0)
 
-        shadow = pygame.Surface((410, 48), pygame.SRCALPHA)
-        pygame.draw.ellipse(shadow, (7, 8, 15, 105), shadow.get_rect())
-        screen.blit(shadow, (rear_x - 20, ground_y - 15))
+        # Chassis settles toward the rear axle as the rear shock compresses.
+        frame_squat_px = max(0.0, min(rear_suspension_m, 0.15)) * 62.0
+        front_travel_px = max(0.0, min(front_suspension_m, 0.15)) * 112.0
+        front_hub = (float(wheelbase), -front_travel_px)
 
-        spin = -distance_m * settings.ROAD_PIXELS_PER_METER / max(1, radius)
-        self._draw_wheel(screen, pivot, rear_hub, radius, angle_rad, spin)
-        self._draw_wheel(screen, pivot, front_hub, radius, angle_rad, spin)
+        shadow = pygame.Surface((420, 58), pygame.SRCALPHA)
+        pygame.draw.ellipse(shadow, (7, 8, 15, 112), shadow.get_rect())
+        screen.blit(shadow, (rear_x - 22, ground_y - 17))
 
         def p(local: tuple[float, float]) -> tuple[int, int]:
+            adjusted = (local[0], local[1] + frame_squat_px)
+            return self._transform_point(pivot, adjusted, angle_rad)
+
+        def wheel_point(local: tuple[float, float]) -> tuple[int, int]:
             return self._transform_point(pivot, local, angle_rad)
 
         def line(
             color: tuple[int, int, int],
-            start: tuple[float, float],
-            end: tuple[float, float],
+            first: tuple[float, float],
+            second: tuple[float, float],
             thickness: int,
         ) -> None:
-            pygame.draw.line(screen, color, p(start), p(end), thickness)
+            pygame.draw.line(screen, color, p(first), p(second), thickness)
 
         def poly(
             color: tuple[int, int, int],
@@ -503,20 +581,92 @@ class Renderer:
         ) -> None:
             pygame.draw.polygon(screen, color, [p(vertex) for vertex in vertices])
 
-        # Rear swingarm, shock, and compact electric chassis.
-        line(self.BIKE_BLACK, (0, 0), (86, -31), 14)
+        def curved_panel(
+            points: list[tuple[float, float]],
+            color: tuple[int, int, int],
+            width: int,
+            highlight: tuple[int, int, int] | None = None,
+        ) -> None:
+            curve = self._catmull_rom(points, 7)
+            transformed = [p(point) for point in curve]
+            pygame.draw.lines(
+                screen, self.BIKE_BLACK, False, transformed, width + 5
+            )
+            pygame.draw.lines(screen, color, False, transformed, width)
+            if highlight is not None:
+                highlight_points = transformed[1:-1:2]
+                if len(highlight_points) >= 2:
+                    pygame.draw.lines(
+                        screen, highlight, False, highlight_points,
+                        max(1, width // 4),
+                    )
+
+        # Wheels are independently animated from actual travelled distance.
+        spin = wheel_rotation_rad
+        self._draw_wheel(
+            screen, pivot, (0.0, 0.0), radius, angle_rad, spin
+        )
+        self._draw_wheel(
+            screen, pivot, front_hub, radius, angle_rad, spin
+        )
+
+        # Rear fender / tail wing: two curved layers instead of a polygon flap.
+        curved_panel(
+            [
+                (-61, -12), (-50, -31), (-30, -47), (-7, -53),
+                (15, -49), (35, -35), (51, -18),
+            ],
+            (28, 31, 39),
+            17,
+            (101, 105, 117),
+        )
+        curved_panel(
+            [
+                (-58, -16), (-47, -34), (-28, -48), (-6, -52),
+                (15, -47), (35, -33), (48, -19),
+            ],
+            self.BIKE_RED,
+            11,
+            self.BIKE_RED_LIGHT,
+        )
+
+        # Front mudguard follows the tyre arch and fork angle.
+        front_y = -front_travel_px
+        curved_panel(
+            [
+                (wheelbase - 52, front_y - 13),
+                (wheelbase - 43, front_y - 35),
+                (wheelbase - 24, front_y - 51),
+                (wheelbase + 1, front_y - 57),
+                (wheelbase + 27, front_y - 49),
+                (wheelbase + 44, front_y - 29),
+                (wheelbase + 51, front_y - 10),
+            ],
+            self.BIKE_RED,
+            12,
+            self.BIKE_RED_LIGHT,
+        )
+        # Mudguard tip fin, a small curved highlight on its front edge.
+        curved_panel(
+            [
+                (wheelbase + 21, front_y - 47),
+                (wheelbase + 35, front_y - 38),
+                (wheelbase + 46, front_y - 24),
+            ],
+            (245, 58, 61),
+            4,
+        )
+
+        # Main frame, swingarm, battery and motor casing.
+        line(self.BIKE_BLACK, (0, 0), (86, -31), 15)
         line(self.BIKE_METAL, (52, -26), (79, -108), 7)
-        line(self.RED, (58, -30), (82, -104), 4)
+        line(self.RED, (58, -30), (82, -104 + rear_suspension_m * 22), 4)
         line(self.BIKE_BLACK, (82, -35), (111, -25), 13)
         line(self.GOLD, (84, -37), (111, -25), 4)
         line(self.BIKE_BLACK, (84, -30), (120, -110), 15)
         line(self.BIKE_RED, (120, -110), (190, -116), 13)
         line(self.BIKE_BLACK, (120, -110), (190, -116), 6)
-        line(self.BIKE_METAL, (190, -116), front_hub, 10)
-        line(self.BIKE_RED, (197, -119), (226, 0), 8)
-        line(self.BIKE_BLACK, (207, -119), (235, 0), 5)
 
-        # Motor block and angular battery side panels.
         poly(
             self.BIKE_BLACK,
             [(77, -91), (143, -103), (163, -67),
@@ -531,10 +681,16 @@ class Renderer:
             self.BIKE_BLACK,
             [(103, -79), (137, -85), (143, -53), (108, -47)],
         )
-        pygame.draw.circle(screen, self.BIKE_METAL, p((120, -62)), 10)
-        pygame.draw.circle(screen, self.BIKE_BLACK, p((120, -62)), 5)
 
-        # Rear plastics, seat, upper battery spine, front number plate.
+        # Motor cooling ribs and a metallic gearbox cover.
+        for rib in range(5):
+            y = -70 + rib * 7
+            line((79, 81, 91), (110, y), (140, y - 4), 2)
+        pygame.draw.circle(screen, self.BIKE_METAL, p((120, -62)), 11)
+        pygame.draw.circle(screen, self.BIKE_BLACK, p((120, -62)), 6)
+        pygame.draw.circle(screen, (205, 209, 211), p((120, -62)), 2)
+
+        # Battery spine, side panels, seat and number plate.
         poly(
             self.BIKE_BLACK,
             [(8, -111), (39, -125), (94, -124),
@@ -559,44 +715,134 @@ class Renderer:
         line(self.BIKE_BLACK, (92, -27), (119, -23), 12)
         pygame.draw.circle(screen, self.BIKE_METAL, p((94, -26)), 8)
 
-        # Handlebar, grips, and brake lever.
-        line(self.BIKE_BLACK, (188, -119), (215, -144), 7)
-        line(self.BIKE_METAL, (205, -142), (229, -137), 5)
-        line(self.BIKE_BLACK, (225, -137), (239, -135), 8)
-        line(self.BIKE_METAL, (225, -135), (242, -127), 2)
+        # Rear shock with a sprung coil; compression visibly shortens its body.
+        rear_shock_top = p((81, -106 + rear_suspension_m * 52))
+        rear_shock_bottom = wheel_point((47.0, -20.0))
+        pygame.draw.line(
+            screen, self.BIKE_BLACK, rear_shock_top, rear_shock_bottom, 9
+        )
+        pygame.draw.line(
+            screen, self.BIKE_METAL, rear_shock_top, rear_shock_bottom, 4
+        )
+        self._draw_spring(
+            screen, rear_shock_top, rear_shock_bottom,
+            turns=6, color=self.BIKE_RED, thickness=3, amplitude=4.0,
+        )
+        pygame.draw.circle(screen, self.GOLD, rear_shock_top, 5)
 
-        # Rider leans back while the bike rotates around the rear contact point.
+        # Front fork is split into outer slider and moving lower stanchion.
+        fork_top = p((195, -119))
+        front_axle = wheel_point(front_hub)
+        fork_mid_local = (
+            wheelbase - 14,
+            front_y * 0.56 - 54,
+        )
+        fork_mid = p(fork_mid_local)
+        pygame.draw.line(
+            screen, self.BIKE_BLACK, fork_top, fork_mid, 13
+        )
+        pygame.draw.line(
+            screen, self.BIKE_RED, fork_top, fork_mid, 6
+        )
+        pygame.draw.line(
+            screen, self.BIKE_METAL, fork_mid, front_axle, 9
+        )
+        pygame.draw.line(
+            screen, (203, 210, 212), fork_mid, front_axle, 4
+        )
+        self._draw_spring(
+            screen, p((195, -113)), fork_mid,
+            turns=7, color=self.GOLD, thickness=2, amplitude=3.0,
+        )
+        pygame.draw.circle(screen, self.BIKE_METAL, front_axle, 7)
+
+        # Chain, rear sprocket and foot peg.
+        sprocket_center = p((21, -2))
+        pygame.draw.circle(screen, (143, 151, 156), sprocket_center, 14, 3)
+        pygame.draw.circle(screen, self.BIKE_BLACK, sprocket_center, 7)
+        line(self.BIKE_METAL, (20, -1), (102, -29), 3)
+        line((91, 96, 102), (19, 8), (103, -18), 2)
+        line(self.BIKE_BLACK, (86, -27), (118, -24), 7)
+
+        # Rider pose reacts to body lean, but hands remain connected to bars.
+        lean_tangent = math.tan(rider_lean_rad)
+
+        def rider_point(local: tuple[float, float]) -> tuple[float, float]:
+            x, y = local
+            lever = max(0.0, -y - 54.0)
+            return (x + lean_tangent * lever * 0.82, y)
+
         hip = (70, -142)
-        shoulder = (34, -207)
-        helmet = (14, -243)
-        elbow = (106, -174)
-        hand = (211, -133)
-        line(self.BIKE_BLACK, hip, shoulder, 22)
-        line(self.WHITE, (48, -185), (39, -201), 6)
-        line(self.BIKE_BLACK, shoulder, elbow, 14)
-        line(self.BIKE_BLACK, elbow, hand, 12)
-        line(self.RED, (111, -171), (157, -151), 5)
-        pygame.draw.circle(screen, (222, 214, 200), p(hand), 7)
+        shoulder = (43, -207)
+        helmet = (24, -243)
+        elbow = (119, -174)
+        hand = (225, -137)
+        knee_front = (103, -87)
+        ankle_front = (133, -66)
+        knee_rear = (44, -91)
+        ankle_rear = (58, -56)
+        boot = (92, -46)
 
-        # Bent legs and dark boots.
-        line(self.BIKE_BLACK, hip, (103, -87), 16)
-        line(self.BIKE_BLACK, (103, -87), (133, -66), 13)
-        line(self.BIKE_RED, (119, -76), (136, -67), 5)
-        line(self.BIKE_BLACK, hip, (44, -91), 14)
-        line(self.BIKE_BLACK, (44, -91), (58, -56), 13)
-        line(self.BIKE_BLACK, (58, -56), (92, -46), 13)
-        line(self.BIKE_METAL, (77, -48), (95, -44), 4)
+        line(self.BIKE_BLACK, rider_point(hip), rider_point(shoulder), 22)
+        line(self.WHITE, rider_point((52, -185)), rider_point((43, -201)), 6)
+        line(
+            self.BIKE_BLACK, rider_point(shoulder), rider_point(elbow), 14
+        )
+        line(
+            self.BIKE_BLACK, rider_point(elbow), rider_point(hand), 12
+        )
+        line(self.RED, rider_point((111, -171)), rider_point((157, -151)), 5)
+        pygame.draw.circle(screen, (222, 214, 200), p(rider_point(hand)), 7)
 
-        # Helmet, visor and highlight strokes.
-        helmet_center = p(helmet)
+        # Legs flex separately at knees and hips.
+        line(self.BIKE_BLACK, rider_point(hip), rider_point(knee_front), 16)
+        line(
+            self.BIKE_BLACK,
+            rider_point(knee_front),
+            rider_point(ankle_front),
+            13,
+        )
+        line(
+            self.BIKE_RED,
+            rider_point((119, -76)),
+            rider_point((136, -67)),
+            5,
+        )
+        line(self.BIKE_BLACK, rider_point(hip), rider_point(knee_rear), 14)
+        line(
+            self.BIKE_BLACK,
+            rider_point(knee_rear),
+            rider_point(ankle_rear),
+            13,
+        )
+        line(
+            self.BIKE_BLACK,
+            rider_point(ankle_rear),
+            rider_point(boot),
+            13,
+        )
+        line(
+            self.BIKE_METAL,
+            rider_point((77, -48)),
+            rider_point((95, -44)),
+            4,
+        )
+
+        helmet_center = p(rider_point(helmet))
         pygame.draw.circle(screen, self.BIKE_BLACK, helmet_center, 20)
-        pygame.draw.circle(screen, self.RED, helmet_center, 18, 4)
+        pygame.draw.circle(screen, self.BIKE_RED, helmet_center, 18, 4)
         visor_rect = pygame.Rect(0, 0, 28, 8)
         visor_rect.center = (helmet_center[0] + 8, helmet_center[1] + 1)
         pygame.draw.ellipse(screen, self.CYAN, visor_rect)
         pygame.draw.line(
-            screen, self.WHITE, p((34, -207)), p((50, -198)), 5
+            screen, self.WHITE,
+            p(rider_point((34, -207))),
+            p(rider_point((50, -198))),
+            5,
         )
+        # Number plate badge and small fastener highlights.
+        pygame.draw.circle(screen, self.GOLD, p((189, -122)), 3)
+        pygame.draw.circle(screen, self.BIKE_METAL, p((82, -35)), 3)
 
     def _draw_wheel(
         self,
@@ -607,41 +853,63 @@ class Renderer:
         angle_rad: float,
         spin: float,
     ) -> None:
+        """Draw tyre lugs, rotating spokes, brake rotor, and hub hardware."""
         center = self._transform_point(pivot, local_hub, angle_rad)
-        pygame.draw.circle(screen, (10, 11, 16), center, radius + 5)
-        pygame.draw.circle(screen, (34, 37, 45), center, radius + 1, 5)
-        pygame.draw.circle(screen, self.BIKE_METAL, center, radius - 7, 3)
-        pygame.draw.circle(screen, (67, 75, 84), center, radius - 12, 2)
+        pygame.draw.circle(screen, (8, 9, 14), center, radius + 6)
+        pygame.draw.circle(screen, (31, 34, 43), center, radius + 1, 5)
+        pygame.draw.circle(screen, (90, 94, 103), center, radius - 2, 2)
 
-        spoke_radius = radius - 13
-        for index in range(12):
-            spoke_angle = spin + index * math.tau / 12
-            local_spoke = (
-                local_hub[0] + math.cos(spoke_angle) * spoke_radius,
-                local_hub[1] + math.sin(spoke_angle) * spoke_radius,
-            )
-            endpoint = self._transform_point(pivot, local_spoke, angle_rad)
-            pygame.draw.line(screen, (133, 142, 150), center, endpoint, 2)
-
-        pygame.draw.circle(screen, (195, 200, 202), center, 8)
-        pygame.draw.circle(screen, (25, 27, 33), center, 4)
-
-        for index in range(18):
-            tread_angle = index * math.tau / 18
+        # Directional tyre blocks are rotated with the real wheel angle.
+        tread_outer: list[tuple[int, int]] = []
+        for index in range(24):
+            tread_angle = spin + index * math.tau / 24
             inner = (
                 local_hub[0] + math.cos(tread_angle) * (radius - 2),
                 local_hub[1] + math.sin(tread_angle) * (radius - 2),
             )
             outer = (
-                local_hub[0] + math.cos(tread_angle + 0.05) * (radius + 4),
-                local_hub[1] + math.sin(tread_angle + 0.05) * (radius + 4),
+                local_hub[0] + math.cos(tread_angle + 0.045) * (radius + 4),
+                local_hub[1] + math.sin(tread_angle + 0.045) * (radius + 4),
             )
-            pygame.draw.line(
-                screen, (72, 76, 84),
-                self._transform_point(pivot, inner, angle_rad),
-                self._transform_point(pivot, outer, angle_rad),
-                3,
+            a = self._transform_point(pivot, inner, angle_rad)
+            b = self._transform_point(pivot, outer, angle_rad)
+            pygame.draw.line(screen, (75, 79, 89), a, b, 3)
+            tread_outer.append(b)
+
+        pygame.draw.circle(screen, (177, 185, 190), center, radius - 8, 3)
+        pygame.draw.circle(screen, (63, 70, 81), center, radius - 14, 2)
+
+        # Floating brake rotor with cut-outs and rotating fastener pattern.
+        rotor_radius = radius - 18
+        pygame.draw.circle(
+            screen, (175, 181, 185), center, rotor_radius, 3
+        )
+        pygame.draw.circle(
+            screen, (86, 95, 106), center, rotor_radius - 5, 2
+        )
+        for index in range(8):
+            theta = spin + index * math.tau / 8
+            hole = (
+                round(center[0] + math.cos(theta) * (rotor_radius - 3)),
+                round(center[1] + math.sin(theta) * (rotor_radius - 3)),
             )
+            pygame.draw.circle(screen, (30, 33, 41), hole, 2)
+
+        # Twelve spokes with alternating pair offsets create a denser rim.
+        spoke_radius = radius - 13
+        for index in range(12):
+            theta = spin + index * math.tau / 12
+            local_spoke = (
+                local_hub[0] + math.cos(theta) * spoke_radius,
+                local_hub[1] + math.sin(theta) * spoke_radius,
+            )
+            endpoint = self._transform_point(pivot, local_spoke, angle_rad)
+            spoke_color = (154, 164, 170) if index % 2 else (112, 124, 134)
+            pygame.draw.line(screen, spoke_color, center, endpoint, 2)
+
+        pygame.draw.circle(screen, (207, 212, 214), center, 9)
+        pygame.draw.circle(screen, (25, 27, 33), center, 5)
+        pygame.draw.circle(screen, self.GOLD, center, 2)
 
     def _draw_title_menu(
         self,

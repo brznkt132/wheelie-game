@@ -108,6 +108,7 @@ def main() -> None:
                         throttle=throttle,
                         brake=brake,
                         pop_wheelie=pop_wheelie,
+                        road_bump_mps2=road.bump_acceleration_mps2,
                     )
                     road.update(bike.distance_m - previous_distance)
                     accumulator -= physics.FIXED_DT

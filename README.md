@@ -1,12 +1,18 @@
 # WHEELIE SYNDICATE
 
-A stylized 2D electric dirt-bike wheelie game built with Python and Pygame. This build adds a full title screen inspired by a sunset coastal stunt-game menu, a rideable seafront scene, location selection, and a redesigned electric enduro rider/bike composition.
+A stylized 2D electric dirt-bike wheelie game built with Python and Pygame.
 
-## Menu
+## Current riding model
 
-- Press Enter or click Ride to start riding.
-- Select one of the four location chips along the bottom of the title screen.
-- The other navigation entries are visual placeholders and show a development notice.
+- Speed-dependent electric motor acceleration, braking, rolling resistance, and aerodynamic drag.
+- Wheelie control couples forward motor acceleration with pitch torque.
+- Separate front-fork and rear-shock spring/damper states with bounded travel.
+- Throttle/braking transfer load across the chassis and move the rider's upper body.
+- Landing from a wheelie sends a compression impulse through both suspension units.
+- Procedural road undulations excite the suspension at speed.
+- Wheel spokes, tread blocks, and brake rotors rotate from integrated tyre travel.
+- Flexible front mudguard and rear tail fender are drawn as smooth multi-segment curves.
+- Sunset seafront title screen, location colour themes, navigation and ride HUD.
 
 ## Controls
 
@@ -18,7 +24,7 @@ A stylized 2D electric dirt-bike wheelie game built with Python and Pygame. This
 | F11 or ALT + ENTER | Toggle fullscreen / windowed mode |
 | ESC | Return to menu while riding; quit from the title screen |
 
-The game starts in fullscreen mode. Press F11 to switch to a 1280x720 window.
+The game starts in fullscreen mode. Press F11 to switch to a 1280x720 window. The title menu also allows location selection with the four lower chips or keys 1–4. Press Enter or click Ride to start.
 
 ## Run locally
 
@@ -37,13 +43,11 @@ Run the headless simulation tests:
 .\.venv\Scripts\python.exe -m pytest
 ~~~
 
-## Current implementation
+## Technical notes
 
-- Fixed-step motorcycle simulation at 120 Hz.
-- Speed-dependent electric motor acceleration, braking, rolling resistance, and aerodynamic drag.
-- Wheelie control couples forward acceleration with pitch torque.
-- Vector-rendered sunset seafront, water, skyline, palms, roadside buildings, cars, and asphalt.
-- Stylized rider and electric dirt bike drawn in a single rotating assembly about the rear axle.
-- Menu navigation, location selection, live ride HUD, and fullscreen support.
-
-The project is a 2D prototype. The physics is a parameter-driven approximation rather than a full rigid-body or suspension simulation.
+- The simulation uses a fixed timestep of 1/120 second.
+- The model is a parameter-driven approximation, not a full rigid-body simulator.
+- Front/rear suspension are spring-damper systems with acceleration weight transfer, road excitation and landing compression.
+- Rider lean is smoothed as a damped body state instead of being fixed in the sprite.
+- Wheel animation is integrated from actual travelled distance.
+- The 1280x720 reference canvas scales to the active display.
