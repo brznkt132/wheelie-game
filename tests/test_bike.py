@@ -133,8 +133,20 @@ def test_wheelie_angle_stays_within_temporary_safety_limit() -> None:
 
     bike.update(physics.FIXED_DT, throttle=True, brake=False)
 
-    assert bike.angle_rad <= physics.MAX_WHEELIE_ANGLE_RAD
-    assert bike.angular_velocity_rad_s >= 0.0
+    assert bike.angle_rad == physics.MAX_WHEELIE_ANGLE_RAD
+    assert bike.angular_velocity_rad_s == 0.0
+
+
+def test_brake_can_recover_from_wheelie_angle_limit() -> None:
+    bike = Bike()
+    bike.state = BikeState.WHEELIE
+    bike.angle_rad = physics.MAX_WHEELIE_ANGLE_RAD
+
+    for _ in range(10):
+        bike.update(physics.FIXED_DT, throttle=False, brake=True)
+
+    assert bike.angle_rad < physics.MAX_WHEELIE_ANGLE_RAD
+    assert bike.state is BikeState.WHEELIE
 
 
 @pytest.mark.parametrize("dt", [0.0, -0.01, float("inf"), float("nan")])

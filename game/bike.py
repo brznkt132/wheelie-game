@@ -152,9 +152,10 @@ class Bike:
 
         if self.angle_rad >= physics.MAX_WHEELIE_ANGLE_RAD:
             self.angle_rad = physics.MAX_WHEELIE_ANGLE_RAD
-            self.angular_velocity_rad_s = max(
-                0.0, self.angular_velocity_rad_s
-            )
+            # Stop further upward rotation, but preserve negative velocity so
+            # the brake can always bring the front wheel back down.
+            if self.angular_velocity_rad_s > 0.0:
+                self.angular_velocity_rad_s = 0.0
 
         if (
             self.angle_rad <= physics.WHEELIE_LANDING_ANGLE_RAD
