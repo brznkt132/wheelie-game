@@ -1,11 +1,13 @@
-"""Pure Pygame presentation for the first prototype."""
+"""Pygame presentation for the first wheelie prototype."""
 
 from __future__ import annotations
+
+import math
 
 import pygame
 
 from config import settings
-from game.bike import Bike
+from game.bike import Bike, BikeState
 from game.road import Road
 
 
@@ -26,6 +28,7 @@ class Renderer:
     RIDER_ACCENT = (225, 225, 218)
     TEXT = (247, 241, 229)
     PANEL = (25, 27, 30)
+    GREEN = (181, 207, 151)
 
     def __init__(self) -> None:
         self.font_large = pygame.font.Font(None, 40)
@@ -40,7 +43,7 @@ class Renderer:
         screen.fill(self.SKY)
         self._draw_background(screen, width, ground_y)
         self._draw_road(screen, road, width, height, ground_y)
-        self._draw_bike(screen, width, ground_y)
+        self._draw_bike(screen, width, ground_y, bike.angle_rad)
         self._draw_hud(screen, bike)
 
     def _draw_background(
@@ -75,7 +78,6 @@ class Renderer:
             screen, self.ROAD_EDGE, (0, ground_y), (width, ground_y), 4
         )
 
-        # Double centre marking, matching the simple side-on reference.
         line_y = ground_y + 58
         pygame.draw.line(
             screen, self.ROAD_LINE, (0, line_y), (width, line_y), 4
@@ -84,7 +86,6 @@ class Renderer:
             screen, self.ROAD_LINE, (0, line_y + 12), (width, line_y + 12), 3
         )
 
-        # A lower dashed marking provides a subtle sense of forward travel.
         spacing = settings.ROAD_MARKING_SPACING
         offset = road.marking_offset_px
         x = -offset
@@ -99,104 +100,155 @@ class Renderer:
             )
             x += spacing
 
+    @staticmethod
+    def _transform_point(
+        pivot: tuple[int, int],
+        local_point: tuple[float, float],
+        angle_rad: float,
+    ) -> tuple[int, int]:
+        """Rotate a point about the rear axle; positive angle lifts the front.
+
+        Local coordinates use +X forward and +Y down, matching screen space.
+        """
+        local_x, local_y = local_point
+        cosine = math.cos(angle_rad)
+        sine = math.sin(angle_rad)
+        screen_x = pivot[0] + local_x * cosine + local_y * sine
+        screen_y = pivot[1] - local_x * sine + local_y * cosine
+        return round(screen_x), round(screen_y)
+
     def _draw_bike(
-        self, screen: pygame.Surface, width: int, ground_y: int
+        self,
+        screen: pygame.Surface,
+        width: int,
+        ground_y: int,
+        angle_rad: float,
     ) -> None:
         radius = settings.BIKE_WHEEL_RADIUS
+        wheelbase = settings.BIKE_WHEELBASE
         rear_x = int(width * 0.37)
-        front_x = rear_x + settings.BIKE_WHEELBASE
-        wheel_y = ground_y - radius - 3
+        rear_y = ground_y - radius - 3
+        pivot = (rear_x, rear_y)
 
-        self._draw_wheel(screen, rear_x, wheel_y, radius)
-        self._draw_wheel(screen, front_x, wheel_y, radius)
+        rear_hub = (0.0, 0.0)
+        front_hub = (float(wheelbase), 0.0)
+        self._draw_wheel(screen, pivot, rear_hub, radius, angle_rad)
+        self._draw_wheel(screen, pivot, front_hub, radius, angle_rad)
 
-        rear_hub = (rear_x, wheel_y)
-        front_hub = (front_x, wheel_y)
-        crank = (rear_x + 91, wheel_y - 18)
-        seat_post = (rear_x + 58, wheel_y - 70)
-        seat_end = (rear_x + 24, wheel_y - 76)
-        head_tube = (front_x - 17, wheel_y - 88)
-        handlebar = (front_x + 15, wheel_y - 104)
+        crank = (91.0, -18.0)
+        seat_post = (58.0, -70.0)
+        seat_end = (24.0, -76.0)
+        head_tube = (float(wheelbase - 17), -88.0)
+        handlebar = (float(wheelbase + 15), -104.0)
 
-        # Main frame and engine.
-        pygame.draw.line(screen, self.BIKE_FRAME, rear_hub, crank, 9)
-        pygame.draw.line(screen, self.BIKE_FRAME, crank, head_tube, 9)
-        pygame.draw.line(screen, self.BIKE_FRAME, head_tube, rear_hub, 8)
-        pygame.draw.line(screen, self.BIKE_DETAIL, crank, seat_post, 7)
-        pygame.draw.line(screen, self.BIKE_FRAME, seat_post, seat_end, 10)
-        pygame.draw.line(screen, self.BIKE_FRAME, head_tube, front_hub, 8)
-        pygame.draw.line(screen, self.BIKE_DETAIL, head_tube, handlebar, 6)
+        def point(local: tuple[float, float]) -> tuple[int, int]:
+            return self._transform_point(pivot, local, angle_rad)
+
+        # Main frame, swingarm, fork, engine, and handlebars.
+        pygame.draw.line(
+            screen, self.BIKE_FRAME, point(rear_hub), point(crank), 9
+        )
+        pygame.draw.line(
+            screen, self.BIKE_FRAME, point(crank), point(head_tube), 9
+        )
+        pygame.draw.line(
+            screen, self.BIKE_FRAME, point(head_tube), point(rear_hub), 8
+        )
+        pygame.draw.line(
+            screen, self.BIKE_DETAIL, point(crank), point(seat_post), 7
+        )
+        pygame.draw.line(
+            screen, self.BIKE_FRAME, point(seat_post), point(seat_end), 10
+        )
+        pygame.draw.line(
+            screen, self.BIKE_FRAME, point(head_tube), point(front_hub), 8
+        )
+        pygame.draw.line(
+            screen, self.BIKE_DETAIL, point(head_tube), point(handlebar), 6
+        )
         pygame.draw.line(
             screen,
             (34, 35, 38),
-            (crank[0] - 18, crank[1] - 10),
-            (crank[0] + 20, crank[1] + 15),
+            point((crank[0] - 18.0, crank[1] - 10.0)),
+            point((crank[0] + 20.0, crank[1] + 15.0)),
             18,
         )
-        pygame.draw.circle(screen, (115, 116, 113), crank, 10)
+        pygame.draw.circle(screen, (115, 116, 113), point(crank), 10)
 
-        # Rider silhouette: upright torso, arms to the bars, legs to the pegs.
-        hip = (rear_x + 82, wheel_y - 111)
-        shoulder = (rear_x + 115, wheel_y - 190)
-        helmet = (shoulder[0] + 13, shoulder[1] - 28)
+        # Rider is part of the same assembly and rotates with the motorcycle.
+        hip = (82.0, -111.0)
+        shoulder = (115.0, -190.0)
+        helmet = (128.0, -218.0)
         hand = handlebar
 
-        pygame.draw.line(screen, self.RIDER, hip, shoulder, 17)
+        pygame.draw.line(screen, self.RIDER, point(hip), point(shoulder), 17)
         pygame.draw.line(
-            screen, self.RIDER, shoulder, (hand[0] - 8, hand[1] + 3), 9
+            screen,
+            self.RIDER,
+            point(shoulder),
+            point((hand[0] - 8.0, hand[1] + 3.0)),
+            9,
         )
         pygame.draw.line(
             screen,
             self.RIDER,
-            hip,
-            (rear_x + 110, wheel_y - 43),
+            point(hip),
+            point((110.0, -43.0)),
             11,
         )
         pygame.draw.line(
             screen,
             self.RIDER,
-            (rear_x + 110, wheel_y - 43),
-            (rear_x + 128, wheel_y - 40),
+            point((110.0, -43.0)),
+            point((128.0, -40.0)),
             8,
         )
-        pygame.draw.circle(screen, self.RIDER, helmet, 18)
+
+        helmet_center = point(helmet)
+        pygame.draw.circle(screen, self.RIDER, helmet_center, 18)
+        helmet_rect = pygame.Rect(0, 0, 34, 34)
+        helmet_rect.center = helmet_center
         pygame.draw.arc(
-            screen,
-            self.RIDER_ACCENT,
-            pygame.Rect(helmet[0] - 17, helmet[1] - 18, 34, 34),
-            3.7,
-            6.0,
-            4,
+            screen, self.RIDER_ACCENT, helmet_rect, 3.7, 6.0, 4
         )
         pygame.draw.line(
             screen,
             self.RIDER_ACCENT,
-            (shoulder[0] - 5, shoulder[1] + 15),
-            (shoulder[0] + 17, shoulder[1] + 15),
+            point((110.0, -175.0)),
+            point((132.0, -175.0)),
             5,
         )
 
     def _draw_wheel(
         self,
         screen: pygame.Surface,
-        center_x: int,
-        center_y: int,
+        pivot: tuple[int, int],
+        local_hub: tuple[float, float],
         radius: int,
+        angle_rad: float,
     ) -> None:
-        center = (center_x, center_y)
+        center = self._transform_point(pivot, local_hub, angle_rad)
         pygame.draw.circle(screen, self.TIRE, center, radius + 3)
         pygame.draw.circle(screen, self.RIM, center, radius - 7, 4)
         pygame.draw.circle(screen, (91, 95, 96), center, 5)
-        for spoke_x, spoke_y in ((0, -1), (1, 0), (0, 1), (-1, 0)):
-            endpoint = (
-                center_x + spoke_x * (radius - 10),
-                center_y + spoke_y * (radius - 10),
+
+        spoke_radius = radius - 10
+        for spoke_x, spoke_y in (
+            (0.0, -spoke_radius),
+            (float(spoke_radius), 0.0),
+            (0.0, float(spoke_radius)),
+            (-float(spoke_radius), 0.0),
+        ):
+            endpoint = self._transform_point(
+                pivot,
+                (local_hub[0] + spoke_x, local_hub[1] + spoke_y),
+                angle_rad,
             )
             pygame.draw.line(screen, (122, 126, 126), center, endpoint, 2)
 
     def _draw_hud(self, screen: pygame.Surface, bike: Bike) -> None:
-        panel = pygame.Surface((260, 100), pygame.SRCALPHA)
-        panel.fill((*self.PANEL, 205))
+        panel = pygame.Surface((300, 142), pygame.SRCALPHA)
+        panel.fill((*self.PANEL, 210))
         screen.blit(panel, (28, 26))
 
         label = self.font_small.render("SPEED", True, (193, 194, 187))
@@ -208,7 +260,18 @@ class Renderer:
         screen.blit(value, (42, 55))
         screen.blit(unit, (193, 68))
 
-        hint = self.font_medium.render(
-            "W  ACCELERATE     S  BRAKE", True, self.TEXT
+        mode_text = bike.state.value.upper()
+        mode_color = self.GREEN if bike.state is BikeState.WHEELIE else self.TEXT
+        mode = self.font_medium.render(mode_text, True, mode_color)
+        angle = self.font_small.render(
+            f"ANGLE  {bike.angle_deg:04.1f} DEG", True, self.TEXT
         )
+        screen.blit(mode, (44, 100))
+        screen.blit(angle, (160, 105))
+
+        if bike.state is BikeState.WHEELIE:
+            hint_text = "W  LIFT       S  LOWER"
+        else:
+            hint_text = "W  ACCELERATE     SHIFT + W  POP"
+        hint = self.font_medium.render(hint_text, True, self.TEXT)
         screen.blit(hint, (28, screen.get_height() - 42))

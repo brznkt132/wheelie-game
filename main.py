@@ -42,10 +42,18 @@ def main() -> None:
             keys = pygame.key.get_pressed()
             throttle = keys[pygame.K_w]
             brake = keys[pygame.K_s]
+            pop_wheelie = (
+                keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT]
+            )
 
             while accumulator >= physics.FIXED_DT:
                 previous_distance = bike.distance_m
-                bike.update(physics.FIXED_DT, throttle=throttle, brake=brake)
+                bike.update(
+                    physics.FIXED_DT,
+                    throttle=throttle,
+                    brake=brake,
+                    pop_wheelie=pop_wheelie,
+                )
                 road.update(bike.distance_m - previous_distance)
                 accumulator -= physics.FIXED_DT
 

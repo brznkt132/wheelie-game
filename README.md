@@ -4,19 +4,22 @@ A small local 2D motorcycle wheelie prototype built with Python and Pygame.
 
 ## Current status
 
-**Runnable driving skeleton.** The project opens a Pygame window, draws a simple motorcycle and rider on a flat scrolling road, and supports basic acceleration and braking.
+**First wheelie physics stage.** The project opens a Pygame window, draws a simple motorcycle and rider on a flat scrolling road, supports acceleration and braking, and now includes a first playable pop-wheelie balance model.
 
-The pop wheelie, balance model, suspension, fall state, restart flow, and wheelie-distance score are planned for the next gameplay stages and are not implemented yet.
+The fall animation, restart flow, suspension dynamics, terrain, and final score presentation are not implemented yet.
 
 ## Controls
 
-| Key | Action |
-|---|---|
-| `W` | Accelerate |
-| `S` | Brake |
-| `Esc` | Quit |
+| Key | RIDING | WHEELIE |
+|---|---|---|
+| `W` | Accelerate | Raise the front wheel |
+| `S` | Brake | Lower the front wheel |
+| `SHIFT + W` | Initiate pop wheelie (requires minimum speed) | No additional action |
+| `Esc` | Quit | Quit |
 
-`SHIFT` + `W` will initiate the pop wheelie once the wheelie physics stage is implemented. `R` will be used for restart after the fall/result flow is added.
+During a wheelie, forward speed gradually decreases from rolling resistance. W and S are reserved for pitch control, as agreed for this prototype.
+
+The front wheel returns to the road when the pitch falls back to the landing threshold. The current maximum wheelie angle is a temporary safety clamp; the fall state will replace it in a later stage.
 
 ## Run locally
 
@@ -79,8 +82,8 @@ wheelie-game/
 ## Technical principles
 
 - Physics uses a fixed timestep of `1 / 120` second, independent of render FPS.
-- The initial straight-line model is lightweight and parameter-driven.
-- Rendering does not mutate simulation state.
+- The balance model is lightweight and parameter-driven; it does not use a rigid-body physics engine.
+- Rendering does not mutate simulation state. The whole motorcycle/rider drawing rotates around the rear axle.
 - Tunable simulation values live in `config/physics.py`.
 - Resource paths are resolved relative to the project in `config/paths.py`.
 - Changes are split into focused development stages and commits.
