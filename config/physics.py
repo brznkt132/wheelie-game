@@ -22,9 +22,9 @@ POP_WHEELIE_ANGULAR_VELOCITY: float = 1.35
 # Wheelie balance model.
 # Positive angular values raise the front wheel. Gravity naturally lowers it.
 WHEELIE_GRAVITY_ANGULAR_ACCEL: float = 4.2
-WHEELIE_THROTTLE_ANGULAR_ACCEL: float = 7.8
+WHEELIE_THROTTLE_ANGULAR_ACCEL: float = 5.5
 WHEELIE_BRAKE_ANGULAR_ACCEL: float = 10.0
-WHEELIE_ANGULAR_DAMPING: float = 2.4
+WHEELIE_ANGULAR_DAMPING: float = 2.8
 
 # Temporary safety bound for this physics stage. The fall state will replace
 # this clamp in the next gameplay stage.
