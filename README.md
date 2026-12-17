@@ -2,32 +2,58 @@
 
 A small local 2D motorcycle wheelie prototype built with Python and Pygame.
 
-## Project status
+## Current status
 
-**Scaffold stage.** The repository structure and configuration are being established. Gameplay, physics, rendering, and controls have not been implemented yet.
+**Runnable driving skeleton.** The project opens a Pygame window, draws a simple motorcycle and rider on a flat scrolling road, and supports basic acceleration and braking.
 
-## Planned first prototype
+The pop wheelie, balance model, suspension, fall state, restart flow, and wheelie-distance score are planned for the next gameplay stages and are not implemented yet.
 
-- Start from a stationary motorcycle on two wheels.
-- Accelerate with `W` and brake with `S` during normal riding.
-- Use `SHIFT` together with `W` to initiate a pop wheelie.
-- During a wheelie, use `W` to raise the front and `S` to lower it.
-- Start on a completely flat road.
-- Fall when the motorcycle rotates too far backwards.
-- Show a short fall/result sequence; restart with `R`.
-- Count distance travelled while riding on the rear wheel.
+## Controls
 
-These controls describe the agreed design; they are not implemented yet.
+| Key | Action |
+|---|---|
+| `W` | Accelerate |
+| `S` | Brake |
+| `Esc` | Quit |
 
-## Planned technical approach
+`SHIFT` + `W` will initiate the pop wheelie once the wheelie physics stage is implemented. `R` will be used for restart after the fall/result flow is added.
 
-- Python + Pygame.
-- Fixed physics timestep: `1 / 120` second.
-- Lightweight, parameter-driven balance model; no external rigid-body physics engine.
-- Rendering kept separate from simulation.
-- Initial road is flat; additional maps and terrain will be considered later.
+## Run locally
 
-## Planned structure
+Python 3.10 or newer is recommended.
+
+Create and activate a virtual environment:
+
+```bash
+python -m venv .venv
+```
+
+On Windows PowerShell:
+
+```powershell
+.venv\Scripts\Activate.ps1
+```
+
+On macOS/Linux:
+
+```bash
+source .venv/bin/activate
+```
+
+Install dependencies and run:
+
+```bash
+python -m pip install -r requirements.txt
+python main.py
+```
+
+Run the headless simulation tests:
+
+```bash
+python -m pytest
+```
+
+## Project structure
 
 ```text
 wheelie-game/
@@ -44,44 +70,17 @@ wheelie-game/
 │   ├── sprites/
 │   └── sounds/
 ├── tests/
+│   └── test_bike.py
 ├── .gitignore
 ├── requirements.txt
 └── README.md
 ```
 
-## Development setup
+## Technical principles
 
-Python 3.10 or newer is the intended baseline.
-
-Create and activate a virtual environment:
-
-```bash
-python -m venv .venv
-```
-
-On Windows PowerShell:
-
-```powershell
-.venv\\Scripts\\Activate.ps1
-```
-
-On macOS/Linux:
-
-```bash
-source .venv/bin/activate
-```
-
-Install dependencies:
-
-```bash
-python -m pip install -r requirements.txt
-```
-
-The game entry point will become runnable after the application bootstrap is implemented.
-
-## Development principles
-
-- Keep simulation and rendering independent.
-- Advance physics with a fixed timestep, independent of render FPS.
-- Keep tunable physics values in `config/physics.py`.
-- Make focused changes and commit each completed development stage separately.
+- Physics uses a fixed timestep of `1 / 120` second, independent of render FPS.
+- The initial straight-line model is lightweight and parameter-driven.
+- Rendering does not mutate simulation state.
+- Tunable simulation values live in `config/physics.py`.
+- Resource paths are resolved relative to the project in `config/paths.py`.
+- Changes are split into focused development stages and commits.
