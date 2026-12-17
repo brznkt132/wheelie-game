@@ -170,6 +170,15 @@ def test_braking_moves_rider_forward() -> None:
     assert bike.rider_lean_rad > 0.0
 
 
+def test_wheelie_makes_rider_crouch() -> None:
+    bike = Bike()
+    bike.state = BikeState.WHEELIE
+    bike.speed_mps = 12.0
+    initial = bike.rider_crouch
+    step(bike, 90, throttle=True)
+    assert bike.rider_crouch > initial
+
+
 def test_road_bump_excites_suspension() -> None:
     bike = Bike()
     step(bike, 60)

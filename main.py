@@ -27,8 +27,8 @@ def to_logical_position(
     """Convert physical display coordinates to the 1280x720 UI canvas."""
     width, height = screen.get_size()
     return (
-        round(position[0] * settings.WINDOW_WIDTH / max(1, width)),
-        round(position[1] * settings.WINDOW_HEIGHT / max(1, height)),
+        round(position[0] * settings.LOGICAL_WIDTH / max(1, width)),
+        round(position[1] * settings.LOGICAL_HEIGHT / max(1, height)),
     )
 
 

@@ -36,6 +36,8 @@ class Bike:
 
         self.rider_lean_rad: float = 0.0
         self.rider_lean_velocity_rad_s: float = 0.0
+        self.rider_crouch: float = 0.16
+        self.rider_crouch_velocity: float = 0.0
 
     @property
     def speed_kmh(self) -> float:
@@ -297,3 +299,21 @@ class Bike:
             -physics.RIDER_MAX_LEAN_RAD,
             min(physics.RIDER_MAX_LEAN_RAD, self.rider_lean_rad),
         )
+
+        # A second spring controls knee/hip flex. Speed tucks the rider in;
+        # braking and wheelie landings make the rider absorb more movement.
+        target_crouch = 0.12 + min(self.speed_mps / physics.MAX_SPEED_MPS, 1.0) * 0.08
+        if self.state is BikeState.WHEELIE:
+            target_crouch += 0.18
+        if brake:
+            target_crouch += 0.12
+        if abs(self.acceleration_mps2) > 7.0:
+            target_crouch += 0.05
+        target_crouch = max(0.08, min(0.52, target_crouch))
+        crouch_acceleration = (
+            (target_crouch - self.rider_crouch) * 24.0
+            - self.rider_crouch_velocity * 9.0
+        )
+        self.rider_crouch_velocity += crouch_acceleration * dt
+        self.rider_crouch += self.rider_crouch_velocity * dt
+        self.rider_crouch = max(0.05, min(0.58, self.rider_crouch))

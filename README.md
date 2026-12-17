@@ -1,18 +1,36 @@
 # WHEELIE SYNDICATE
 
-A stylized 2D electric dirt-bike wheelie game built with Python and Pygame.
+A high-detail 2D electric motocross / wheelie game built with Python and Pygame. The bike uses the supplied Stark Varg side-view reference as a set of independently animated image layers, with a procedural articulated rider.
 
-## Current riding model
+## Vehicle model
 
-- Speed-dependent electric motor acceleration, braking, rolling resistance, and aerodynamic drag.
-- Wheelie control couples forward motor acceleration with pitch torque.
-- Separate front-fork and rear-shock spring/damper states with bounded travel.
-- Throttle/braking transfer load across the chassis and move the rider's upper body.
-- Landing from a wheelie sends a compression impulse through both suspension units.
-- Procedural road undulations excite the suspension at speed.
-- Wheel spokes, tread blocks, and brake rotors rotate from integrated tyre travel.
-- Flexible front mudguard and rear tail fender are drawn as smooth multi-segment curves.
-- Sunset seafront title screen, location colour themes, navigation and ride HUD.
+The reference photo is split at startup into seven layers: chassis/body, rear wheel, front wheel, upper fork, lower fork, front fender and rear fender. This lets the game animate real photo detail instead of rotating one flattened motorcycle image.
+
+- Both wheels rotate from integrated travelled distance.
+- The front axle, lower fork and front mudguard move together along the fork axis as suspension compresses.
+- The upper fork remains attached to the sprung chassis.
+- The rear fender flexes in response to rear shock velocity and acceleration.
+- Front/rear springs have separate travel and damping states.
+- The swingarm, chain, battery, motor and plastics retain their own visible detail in the body layer.
+
+## Rider and physics
+
+- The rider is drawn as a jointed skeleton with separate torso, upper/lower arms, thighs, shins, elbows, knees, gloves, boots and helmet.
+- Two-link inverse kinematics reposition elbows and knees while the upper body leans.
+- Throttle, braking and wheelie state transfer the rider's weight and change their crouch.
+- Landing impulses load both suspension units.
+- Procedural road undulations excite the suspension.
+- The wheelie model combines motor acceleration with pitch torque and braking correction.
+
+The model is 2D side-view physics, not a 3D rigid-body solver. The bike photo remains a high-detail image layer, while articulation and suspension are simulated independently.
+
+## Graphics and display
+
+- Full HD 1920x1080 windowed mode.
+- Fullscreen mode follows the monitor's native display resolution.
+- UI layout uses a 1280x720 logical canvas and scales smoothly to the active display.
+- The bike and articulated rider are rendered at 2x supersampling before rotation.
+- Sunset seafront title screen, animated backdrop, location colour themes, navigation and ride HUD.
 
 ## Controls
 
@@ -24,7 +42,7 @@ A stylized 2D electric dirt-bike wheelie game built with Python and Pygame.
 | F11 or ALT + ENTER | Toggle fullscreen / windowed mode |
 | ESC | Return to menu while riding; quit from the title screen |
 
-The game starts in fullscreen mode. Press F11 to switch to a 1280x720 window. The title menu also allows location selection with the four lower chips or keys 1–4. Press Enter or click Ride to start.
+The game starts in fullscreen mode. Press F11 to switch to a 1920x1080 window. The title menu supports location selection with the four lower chips or keys 1–4. Press Enter or click Ride to start.
 
 ## Run locally
 
@@ -37,17 +55,8 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe main.py
 ~~~
 
-Run the headless simulation tests:
+Run the headless simulation and rig tests:
 
 ~~~powershell
 .\.venv\Scripts\python.exe -m pytest
 ~~~
-
-## Technical notes
-
-- The simulation uses a fixed timestep of 1/120 second.
-- The model is a parameter-driven approximation, not a full rigid-body simulator.
-- Front/rear suspension are spring-damper systems with acceleration weight transfer, road excitation and landing compression.
-- Rider lean is smoothed as a damped body state instead of being fixed in the sprite.
-- Wheel animation is integrated from actual travelled distance.
-- The 1280x720 reference canvas scales to the active display.

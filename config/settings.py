@@ -1,8 +1,11 @@
 """Window, presentation, input, and scene settings."""
 
-WINDOW_WIDTH: int = 1280
-WINDOW_HEIGHT: int = 720
+# Windowed output resolution. The game UI is laid out on the logical canvas.
+WINDOW_WIDTH: int = 1920
+WINDOW_HEIGHT: int = 1080
 WINDOW_SIZE: tuple[int, int] = (WINDOW_WIDTH, WINDOW_HEIGHT)
+LOGICAL_WIDTH: int = 1280
+LOGICAL_HEIGHT: int = 720
 WINDOW_TITLE: str = "WHEELIE SYNDICATE"
 TARGET_FPS: int = 120
 START_FULLSCREEN: bool = True
