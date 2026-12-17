@@ -109,14 +109,14 @@ class Renderer:
         ):
             pygame.draw.line(
                 screen, (39, 49, 40),
-                (x, y - 28 * scale), (x, y + 10), 4
+                (x, int(y - 28 * scale)), (x, y + 10), 4
             )
             pygame.draw.polygon(
                 screen, (39, 52, 42),
                 [
-                    (x, y - 43 * scale),
-                    (x - 17 * scale, y - 5 * scale),
-                    (x + 17 * scale, y - 5 * scale),
+                    (x, int(y - 43 * scale)),
+                    (int(x - 17 * scale), int(y - 5 * scale)),
+                    (int(x + 17 * scale), int(y - 5 * scale)),
                 ],
             )
 
@@ -404,7 +404,7 @@ class Renderer:
         screen.blit(distance_label, (270, 42))
         screen.blit(distance_value, (270, 61))
 
-        controls = pygame.Surface((480, 42), pygame.SRCALPHA)
+        controls = pygame.Surface((760, 42), pygame.SRCALPHA)
         pygame.draw.rect(
             controls, (9, 15, 18, 205), controls.get_rect(), border_radius=13
         )
