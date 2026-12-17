@@ -247,7 +247,7 @@ class Renderer:
             pygame.draw.line(screen, (122, 126, 126), center, endpoint, 2)
 
     def _draw_hud(self, screen: pygame.Surface, bike: Bike) -> None:
-        panel = pygame.Surface((300, 142), pygame.SRCALPHA)
+        panel = pygame.Surface((340, 158), pygame.SRCALPHA)
         panel.fill((*self.PANEL, 210))
         screen.blit(panel, (28, 26))
 
@@ -268,6 +268,15 @@ class Renderer:
         )
         screen.blit(mode, (44, 100))
         screen.blit(angle, (160, 105))
+
+        distance_label = self.font_small.render(
+            "REAR-WHEEL DIST.", True, (193, 194, 187)
+        )
+        distance_value = self.font_medium.render(
+            f"{bike.wheelie_distance_m:06.1f} M", True, self.TEXT
+        )
+        screen.blit(distance_label, (44, 132))
+        screen.blit(distance_value, (230, 128))
 
         if bike.state is BikeState.WHEELIE:
             hint_text = "W  LIFT       S  LOWER"

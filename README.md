@@ -4,9 +4,9 @@ A small local 2D motorcycle wheelie prototype built with Python and Pygame.
 
 ## Current status
 
-**First wheelie physics stage.** The project opens a Pygame window, draws a simple motorcycle and rider on a flat scrolling road, supports acceleration and braking, and now includes a first playable pop-wheelie balance model.
+**First wheelie physics stage.** The project opens a Pygame window, draws a simple motorcycle and rider on a flat scrolling road, supports acceleration and braking, and now includes a first playable pop-wheelie balance model with a rear-wheel distance counter.
 
-The fall animation, restart flow, suspension dynamics, terrain, and final score presentation are not implemented yet.
+The fall animation, restart flow, suspension dynamics, and terrain are not implemented yet. The current HUD shows distance accumulated while the bike is in WHEELIE mode.
 
 ## Controls
 
