@@ -1,8 +1,4 @@
-"""Motorcycle motion and the first rear-wheel balance model.
-
-This module deliberately has no Pygame dependency so the simulation can be
-tested headlessly. Rendering reads the state but never changes it.
-"""
+"""Electric enduro motion and rear-wheel balance simulation."""
 
 from __future__ import annotations
 
@@ -20,13 +16,12 @@ class BikeState(str, Enum):
 
 
 class Bike:
-    """Lightweight motorcycle model for straight riding and wheelies."""
+    """A responsive, parameter-driven electric dirt-bike model."""
 
     def __init__(self) -> None:
         self.speed_mps: float = 0.0
         self.distance_m: float = 0.0
         self.wheelie_distance_m: float = 0.0
-
         self.state: BikeState = BikeState.RIDING
         self.angle_rad: float = 0.0
         self.angular_velocity_rad_s: float = 0.0
@@ -49,18 +44,19 @@ class Bike:
         brake: bool,
         pop_wheelie: bool = False,
     ) -> None:
-        """Advance the simulation by one fixed timestep.
+        """Advance one fixed timestep.
 
-        In RIDING, W and S control forward speed. In WHEELIE, those same keys
-        control pitch: W raises the front and S lowers it. SHIFT + W requests
-        a pop wheelie, but it is accepted only above the minimum launch speed.
+        W accelerates in both modes. During a wheelie it also adds lifting
+        torque. S brakes and applies a strong front-down pitch correction.
+        SHIFT + W initiates a pop wheelie above the minimum launch speed.
         """
         if not math.isfinite(dt) or dt <= 0.0:
             raise ValueError("dt must be a finite positive number")
 
         if self.state is BikeState.RIDING:
-            self._update_riding_speed(dt, throttle=throttle, brake=brake)
-
+            self._update_forward_speed(
+                dt, throttle=throttle, brake=brake, wheelie=False
+            )
             if (
                 pop_wheelie
                 and throttle
@@ -74,23 +70,39 @@ class Bike:
                 )
 
         elif self.state is BikeState.WHEELIE:
-            self._update_wheelie_speed(dt)
+            self._update_forward_speed(
+                dt, throttle=throttle, brake=brake, wheelie=True
+            )
             self._update_wheelie_balance(
                 dt, throttle=throttle, brake=brake
             )
 
-    def _update_riding_speed(
-        self, dt: float, *, throttle: bool, brake: bool
+    def _update_forward_speed(
+        self,
+        dt: float,
+        *,
+        throttle: bool,
+        brake: bool,
+        wheelie: bool,
     ) -> None:
-        """Update speed on two wheels; braking takes priority over throttle."""
+        """Integrate motor drive, braking, rolling resistance, and air drag."""
         previous_speed = self.speed_mps
 
         if brake:
             acceleration = -physics.BRAKE_DECELERATION_MPS2
         elif throttle:
-            acceleration = physics.ACCELERATION_MPS2
+            base_acceleration = (
+                physics.WHEELIE_ACCELERATION_MPS2
+                if wheelie
+                else physics.ACCELERATION_MPS2
+            )
+            speed_ratio = min(previous_speed / physics.MAX_SPEED_MPS, 1.0)
+            acceleration = base_acceleration * (1.0 - 0.22 * speed_ratio)
         else:
-            acceleration = -physics.ROLLING_RESISTANCE_MPS2
+            acceleration = -(
+                physics.ROLLING_RESISTANCE_MPS2
+                + physics.AERO_DRAG_MPS2_PER_MPS2 * previous_speed**2
+            )
 
         self.speed_mps = min(
             physics.MAX_SPEED_MPS,
@@ -98,35 +110,21 @@ class Bike:
         )
         self._advance_distance(previous_speed, self.speed_mps, dt)
 
-    def _update_wheelie_speed(self, dt: float) -> None:
-        """Keep forward motion coasting while W/S are dedicated pitch inputs."""
-        previous_speed = self.speed_mps
-        self.speed_mps = max(
-            0.0,
-            previous_speed
-            - physics.WHEELIE_ROLLING_RESISTANCE_MPS2 * dt,
-        )
-        self._advance_distance(previous_speed, self.speed_mps, dt)
-        self.wheelie_distance_m += (
-            0.5 * (previous_speed + self.speed_mps) * dt
-        )
+        if wheelie:
+            self.wheelie_distance_m += (
+                0.5 * (previous_speed + self.speed_mps) * dt
+            )
 
     def _advance_distance(
         self, previous_speed: float, current_speed: float, dt: float
     ) -> None:
-        """Integrate travelled distance using average speed for this step."""
+        """Integrate travelled distance from average speed."""
         self.distance_m += 0.5 * (previous_speed + current_speed) * dt
 
     def _update_wheelie_balance(
         self, dt: float, *, throttle: bool, brake: bool
     ) -> None:
-        """Integrate front-up rotation about the rear tyre contact point.
-
-        Gravity lowers the front wheel. Throttle supplies positive angular
-        acceleration; brake supplies a stronger negative input. Angular
-        damping keeps the response controllable without an automatic balance
-        assist, so the player remains responsible for corrections.
-        """
+        """Integrate pitch around the rear tyre contact point."""
         gravity_acceleration = (
             -physics.WHEELIE_GRAVITY_ANGULAR_ACCEL
             * math.cos(self.angle_rad)
@@ -135,7 +133,11 @@ class Bike:
         if brake:
             control_acceleration = -physics.WHEELIE_BRAKE_ANGULAR_ACCEL
         elif throttle:
-            control_acceleration = physics.WHEELIE_THROTTLE_ANGULAR_ACCEL
+            speed_ratio = min(self.speed_mps / physics.MAX_SPEED_MPS, 1.0)
+            torque_factor = 1.0 - 0.12 * speed_ratio
+            control_acceleration = (
+                physics.WHEELIE_THROTTLE_ANGULAR_ACCEL * torque_factor
+            )
         else:
             control_acceleration = 0.0
 
@@ -146,14 +148,11 @@ class Bike:
             * self.angular_velocity_rad_s
         )
 
-        # Semi-implicit Euler is stable for this small fixed simulation step.
         self.angular_velocity_rad_s += angular_acceleration * dt
         self.angle_rad += self.angular_velocity_rad_s * dt
 
         if self.angle_rad >= physics.MAX_WHEELIE_ANGLE_RAD:
             self.angle_rad = physics.MAX_WHEELIE_ANGLE_RAD
-            # Stop further upward rotation, but preserve negative velocity so
-            # the brake can always bring the front wheel back down.
             if self.angular_velocity_rad_s > 0.0:
                 self.angular_velocity_rad_s = 0.0
 
