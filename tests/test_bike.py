@@ -140,11 +140,21 @@ def test_braking_compresses_front_suspension() -> None:
     assert bike.front_suspension_m > initial
 
 
-def test_acceleration_loads_rear_suspension() -> None:
+def test_acceleration_loads_rear_suspension_and_extends_fork() -> None:
     bike = Bike()
-    initial = bike.rear_suspension_m
+    front_initial = bike.front_suspension_m
+    rear_initial = bike.rear_suspension_m
     step(bike, 120, throttle=True)
-    assert bike.rear_suspension_m > initial
+    assert bike.rear_suspension_m > rear_initial
+    assert bike.front_suspension_m < front_initial
+
+
+def test_braking_loads_front_and_unloads_rear_shock() -> None:
+    bike = Bike()
+    bike.speed_mps = 14.0
+    rear_initial = bike.rear_suspension_m
+    step(bike, 90, brake=True)
+    assert bike.rear_suspension_m < rear_initial
 
 
 def test_acceleration_moves_rider_back() -> None:

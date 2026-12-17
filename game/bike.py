@@ -196,11 +196,13 @@ class Bike:
         front_target = (
             physics.FRONT_SUSPENSION_SAG_M
             + max(0.0, -acceleration) * 0.0050
+            - max(0.0, acceleration) * 0.0018
             + road_bump_mps2 * 0.006
         )
         rear_target = (
             physics.REAR_SUSPENSION_SAG_M
             + max(0.0, acceleration) * 0.0044
+            - max(0.0, -acceleration) * 0.0018
             + road_bump_mps2 * 0.007
         )
 
